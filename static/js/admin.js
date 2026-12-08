@@ -1,6 +1,7 @@
 const app = document.getElementById('app');
 const csrf = document.querySelector('meta[name=csrf-token]').content;
 let state = null;
+let selectedId = null;
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -26,7 +27,7 @@ async function api(method, path, body) {
 
 async function act(method, path, body) {
   const data = await api(method, path, body);
-  if (data) { state = data; render(); }
+  if (data) { state = data; if (data.created) selectedId = data.created; render(); }
   return data;
 }
 
@@ -56,39 +57,49 @@ function pendingRow(e) {
       h('button', {onclick: () => act('POST', `/entrants/${e.id}/reject`)}, 'Reject')));
 }
 
+function newRafflePanel() {
+  const name = h('input', {placeholder: 'Raffle name (optional)'});
+  const start = async () => { if (await act('POST', '/raffles', {name: name.value})) name.value = ''; };
+  name.addEventListener('keydown', e => e.key === 'Enter' && start());
+  return h('section', {}, h('h2', {}, state.raffles.length ? 'Start another raffle' : 'Start a raffle'),
+    h('div', {class: 'register'}, name, h('button', {class: 'primary', onclick: start}, 'Start a raffle')));
+}
+
+function tabsPanel(r) {
+  if (state.raffles.length < 2) return null;
+  return h('section', {}, h('div', {class: 'register'}, state.raffles.map(x => h('button', {
+    class: x.id === r.id ? 'primary' : '', onclick: () => { selectedId = x.id; render(); },
+  }, `${x.name} · ${x.code}`))));
+}
+
 function rafflePanel(r) {
-  if (!r) {
-    const name = h('input', {placeholder: 'Raffle name (optional)'});
-    return h('section', {}, h('h2', {}, 'Raffle'), h('div', {class: 'register'}, name,
-      h('button', {class: 'primary', onclick: () => act('POST', '/raffle', {name: name.value})}, 'Start a raffle')));
-  }
   const secs = h('input', {type: 'number', min: 2, max: 30, step: 1, value: r.animation_seconds});
   return h('section', {},
     h('h2', {}, r.name),
     h('div', {class: 'code'}, r.code), h('p', {class: 'muted'}, 'Share this code to join'),
     h('div', {class: 'register'},
       h('label', {}, 'Animation seconds ', secs),
-      h('button', {onclick: () => act('POST', '/raffle/settings', {animation_seconds: secs.value})}, 'Set'),
-      h('button', {onclick: () => confirm('Close this raffle?') && act('POST', '/raffle/close')}, 'Close raffle')),
+      h('button', {onclick: () => act('POST', `/raffles/${r.id}/settings`, {animation_seconds: secs.value})}, 'Set'),
+      h('button', {onclick: () => confirm('Close this raffle?') && act('POST', `/raffles/${r.id}/close`)}, 'Close raffle')),
     h('div', {class: 'themes'}, h('span', {class: 'muted'}, 'Draw screen theme '),
       state.themes.map(t => h('button', {
         class: t.id === r.theme ? 'primary' : '', title: t.label,
         style: `border-left:1.2em solid ${t.colors[0]};border-right:1.2em solid ${t.colors[1]}`,
-        onclick: () => act('POST', '/raffle/theme', {theme: t.id}),
+        onclick: () => act('POST', `/raffles/${r.id}/theme`, {theme: t.id}),
       }, t.label))));
 }
 
 function drawPanel(r) {
   if (!r) return null;
   return h('section', {}, h('h2', {}, `Draw (${r.eligible} eligible)`),
-    h('a', {class: 'button primary big', href: '/admin/draw'}, 'Open draw screen'),
+    h('a', {class: 'button primary big', href: `/admin/draw?raffle=${r.id}`, target: '_blank'}, 'Open draw screen'),
     h('p', {class: 'muted'}, 'Full-screen page for projecting the draw.'));
 }
 
-function addPanel() {
+function addPanel(r) {
   const first = h('input', {placeholder: 'First name'}), last = h('input', {placeholder: 'Last name'});
   const submit = async () => {
-    if (await act('POST', '/entrants', {first: first.value, last: last.value})) { first.value = last.value = ''; first.focus(); }
+    if (await act('POST', `/raffles/${r.id}/entrants`, {first: first.value, last: last.value})) { first.value = last.value = ''; first.focus(); }
   };
   last.addEventListener('keydown', e => e.key === 'Enter' && submit());
   return h('section', {}, h('h2', {}, 'Add a name'),
@@ -108,13 +119,14 @@ function usersPanel() {
 }
 
 function render() {
-  const r = state.raffle;
+  const r = state.raffles.find(x => x.id === selectedId) || state.raffles[0] || null;
+  selectedId = r ? r.id : null;
   const pending = r ? r.entrants.filter(e => e.status === 'pending') : [];
   const approved = r ? r.entrants.filter(e => e.status === 'approved') : [];
   app.replaceChildren(
-    rafflePanel(r), drawPanel(r),
+    tabsPanel(r), r ? rafflePanel(r) : null, drawPanel(r), newRafflePanel(),
     pending.length ? h('section', {}, h('h2', {}, `Pending approval (${pending.length})`), h('ul', {class: 'plain'}, pending.map(pendingRow))) : null,
-    r ? addPanel() : null,
+    r ? addPanel(r) : null,
     r ? h('section', {}, h('h2', {}, `Names (${approved.length})`), h('ul', {class: 'plain'}, approved.map(nameRow))) : null,
     usersPanel(),
     h('section', {}, h('h2', {}, 'Past winners'), h('ul', {class: 'plain'},

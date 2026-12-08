@@ -23,8 +23,8 @@ THEMES = {
 }
 
 
-def _open_raffle(db):
-    return db.execute("SELECT * FROM raffles WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
+def _open_raffle(db, raffle_id):
+    return db.execute("SELECT * FROM raffles WHERE id = ? AND status = 'open'", (raffle_id,)).fetchone()
 
 
 def _err(msg, code=400):
@@ -42,33 +42,34 @@ def _entrant_dict(row, others):
     }
 
 
+def _raffle_dict(db, raffle):
+    rows = db.execute(
+        "SELECT * FROM entrants WHERE raffle_id = ? AND status != 'rejected' "
+        "ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE",
+        (raffle["id"],),
+    ).fetchall()
+    shown = randomizer.shown_draw(db, raffle["id"])
+    return {
+        "id": raffle["id"], "name": raffle["name"], "code": raffle["code"],
+        "animation_seconds": raffle["animation_seconds"], "theme": raffle["theme"],
+        "entrants": [_entrant_dict(r, rows) for r in rows],
+        "eligible": len(randomizer.eligible(db, raffle["id"])),
+        "shown": shown and {
+            "id": shown["id"], "round": shown["round"],
+            "name": f"{shown['first_name']} {shown['last_name']}",
+        },
+    }
+
+
 def _state(db):
-    raffle = _open_raffle(db)
+    raffles = db.execute("SELECT * FROM raffles WHERE status = 'open' ORDER BY id").fetchall()
     users = db.execute("SELECT email, name, picture, role, status, last_login FROM users ORDER BY email").fetchall()
-    out = {
-        "raffle": None,
+    return {
+        "raffles": [_raffle_dict(db, r) for r in raffles],
         "users": [{**dict(u), "super": is_super_admin(u["email"])} for u in users],
         "themes": [{"id": k, "label": v[0], "colors": v[1]} for k, v in THEMES.items()],
         "winners": [dict(w) for w in randomizer.past_winners(db)],
     }
-    if raffle:
-        rows = db.execute(
-            "SELECT * FROM entrants WHERE raffle_id = ? AND status != 'rejected' "
-            "ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE",
-            (raffle["id"],),
-        ).fetchall()
-        shown = randomizer.shown_draw(db, raffle["id"])
-        out["raffle"] = {
-            "id": raffle["id"], "name": raffle["name"], "code": raffle["code"],
-            "animation_seconds": raffle["animation_seconds"], "theme": raffle["theme"],
-            "entrants": [_entrant_dict(r, rows) for r in rows],
-            "eligible": len(randomizer.eligible(db, raffle["id"])),
-            "shown": shown and {
-                "id": shown["id"], "round": shown["round"],
-                "name": f"{shown['first_name']} {shown['last_name']}",
-            },
-        }
-    return out
 
 
 @bp.get("/")
@@ -91,30 +92,30 @@ def state():
 
 # ---- Raffle ---------------------------------------------------------------
 
-@bp.post("/api/raffle")
+@bp.post("/api/raffles")
 @require_admin
 def start_raffle():
     db = get_db()
-    if _open_raffle(db):
-        return _err("Close the current raffle first.", 409)
     name = clean_name((request.get_json(silent=True) or {}).get("name")) or "Raffle"
     for _ in range(50):
         code = f"{secrets.randbelow(10000):04d}"
         if not db.execute("SELECT 1 FROM raffles WHERE code = ? AND status = 'open'", (code,)).fetchone():
             break
-    db.execute(
+    else:
+        return _err("Couldn't find a free code; close a raffle and retry.", 503)
+    cur = db.execute(
         "INSERT INTO raffles (name, code, created_by) VALUES (?, ?, ?)",
         (name[:80], code, current_user()["email"]),
     )
     db.commit()
-    return jsonify(_state(db))
+    return jsonify(_state(db) | {"created": cur.lastrowid})
 
 
-@bp.post("/api/raffle/close")
+@bp.post("/api/raffles/<int:raffle_id>/close")
 @require_admin
-def close_raffle():
+def close_raffle(raffle_id):
     db = get_db()
-    raffle = _open_raffle(db)
+    raffle = _open_raffle(db, raffle_id)
     if not raffle:
         return _err("No open raffle.", 404)
     db.execute("UPDATE draws SET status = 'discarded' WHERE raffle_id = ? AND status = 'shown'", (raffle["id"],))
@@ -123,11 +124,11 @@ def close_raffle():
     return jsonify(_state(db))
 
 
-@bp.post("/api/raffle/settings")
+@bp.post("/api/raffles/<int:raffle_id>/settings")
 @require_admin
-def settings():
+def settings(raffle_id):
     db = get_db()
-    raffle = _open_raffle(db)
+    raffle = _open_raffle(db, raffle_id)
     if not raffle:
         return _err("No open raffle.", 404)
     try:
@@ -141,11 +142,11 @@ def settings():
     return jsonify(_state(db))
 
 
-@bp.post("/api/raffle/theme")
+@bp.post("/api/raffles/<int:raffle_id>/theme")
 @require_admin
-def set_theme():
+def set_theme(raffle_id):
     db = get_db()
-    raffle = _open_raffle(db)
+    raffle = _open_raffle(db, raffle_id)
     if not raffle:
         return _err("No open raffle.", 404)
     theme = (request.get_json(silent=True) or {}).get("theme")
@@ -166,11 +167,11 @@ def _names_from_request():
     return first, last
 
 
-@bp.post("/api/entrants")
+@bp.post("/api/raffles/<int:raffle_id>/entrants")
 @require_admin
-def add_entrant():
+def add_entrant(raffle_id):
     db = get_db()
-    raffle = _open_raffle(db)
+    raffle = _open_raffle(db, raffle_id)
     if not raffle:
         return _err("Start a raffle first.", 404)
     first, last = _names_from_request()
@@ -231,11 +232,11 @@ def moderate(entrant_id, action):
 
 # ---- Draw -----------------------------------------------------------------
 
-@bp.post("/api/draw")
+@bp.post("/api/raffles/<int:raffle_id>/draw")
 @require_admin
-def draw():
+def draw(raffle_id):
     db = get_db()
-    raffle = _open_raffle(db)
+    raffle = _open_raffle(db, raffle_id)
     if not raffle:
         return _err("Start a raffle first.", 404)
     picked = randomizer.draw(db, raffle["id"])

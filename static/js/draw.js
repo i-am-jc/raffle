@@ -17,6 +17,8 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
+const wantedId = Number(new URLSearchParams(location.search).get('raffle')) || null;
+
 async function api(method, path) {
   const res = await fetch('/admin/api' + path, {method, headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}});
   const data = await res.json().catch(() => ({}));
@@ -36,8 +38,12 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen?.();
 }
 
+function currentRaffle() {
+  return state.raffles.find(x => x.id === wantedId) || (wantedId ? null : state.raffles[0]) || null;
+}
+
 function render() {
-  const r = state.raffle;
+  const r = currentRaffle();
   document.body.dataset.theme = r?.theme || 'classic';
   const bar = h('div', {class: 'bar'},
     h('a', {class: 'tool', href: '/admin/'}, '← Admin'),
@@ -77,7 +83,7 @@ function render() {
   const drawBtn = h('button', {class: 'btn primary', disabled: r.eligible === 0 || drawing, onclick: start}, 'Draw winner');
   async function start() {
     if (drawing || drawBtn.disabled) return;
-    const d = await api('POST', '/draw');
+    const d = await api('POST', `/raffles/${r.id}/draw`);
     if (!d) return;
     drawing = true; shown = null; lastWinner = null;
     stage.className = 'stage'; fit(stage, d.name);
@@ -90,7 +96,7 @@ function render() {
   }
   render.start = start;
 
-  if (!shown && state.raffle.shown) shown = state.raffle.shown;
+  if (!shown && r.shown) shown = r.shown;
   if (shown) { showName(shown.name); pending(shown); }
   else {
     if (lastWinner) { showName(lastWinner, 'won'); round.textContent = '🎉 Winner'; }
