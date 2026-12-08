@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ raffle.name }}{% endblock %}
+{% block content %}
+<section>
+  <h1>{{ raffle.name }}</h1>
+  <form id="register" class="register">
+    <input name="first" placeholder="First name" maxlength="50" required>
+    <input name="last" placeholder="Last name" maxlength="50" required>
+    <button class="primary">Register</button>
+  </form>
+  <p id="msg" class="muted" role="status"></p>
+</section>
+
+<section>
+  <div class="listhead">
+    <h2>Names on the list (<span id="count">{{ names|length }}</span>)</h2>
+    <input id="find" type="search" placeholder="Find my name…">
+  </div>
+  <ul id="names" class="columns">
+    {% for n in names %}<li>{{ n.last_name }}, {{ n.first_name }}</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/room.js') }}"></script>{% endblock %}

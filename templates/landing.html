@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>Join a raffle</h1>
+  <form method="post" action="{{ url_for('public.join') }}" class="join">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input name="code" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="0000" autocomplete="off" required autofocus>
+    <button class="primary">Join</button>
+  </form>
+  {% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
+  {% if user and not user.is_admin %}
+    <p class="muted">Signed in as {{ user.email }}. Ask an admin to grant you access.</p>
+  {% endif %}
+</section>
+
+<section class="winners">
+  <h2>Past winners</h2>
+  {% if winners %}
+  <ul>
+    {% for w in winners %}
+      <li><strong>{{ w.first_name }} {{ w.last_name }}</strong>
+        <span class="muted">{{ w.raffle }} · {{ w.day }} · round {{ w.round }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">No winners yet.</p>{% endif %}
+</section>
+{% endblock %}

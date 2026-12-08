@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>Dev sign in</h1>
+  <form method="post" action="{{ url_for('auth.dev_login') }}" class="register">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input name="email" type="email" placeholder="email" required>
+    <button class="primary">Sign in</button>
+  </form>
+  <p class="muted">Debug only. Authorization still uses the normal admin checks.</p>
+</section>
+{% endblock %}

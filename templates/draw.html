@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>Draw winner</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/draw.css') }}">
+</head>
+<body data-theme="classic">
+  <div class="screen">
+    <div class="panel" id="panel">Loading…</div>
+  </div>
+  <script src="{{ url_for('static', filename='js/reveal.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/draw.js') }}"></script>
+</body>
+</html>
